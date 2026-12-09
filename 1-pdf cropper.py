@@ -1,11 +1,10 @@
+import logging
+import math
 import os
 import sys
 import traceback
-import logging
-import math
- 
 
-# Put errors next to the script, useful when the GUI closes unexpectedly.
+
 LOGFILE = os.path.join(os.path.dirname(__file__), "pdfcd.log")
 logging.basicConfig(filename=LOGFILE, level=logging.DEBUG, format="%(asctime)s %(levelname)s: %(message)s")
 logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
@@ -31,8 +30,6 @@ except Exception as e:
     sys.exit(1)
 
 
-
-# Canvas size and zoom are separate so resizing the preview does not change the PDF itself.
 PREVIEW_BASE_W = 700
 PREVIEW_BASE_H = 600
 POINT_RADIUS = 6
@@ -70,11 +67,10 @@ class PDFCropperGUI:
 
         self.center_offset_x = 0
         self.center_offset_y = 0
-        self.pan_x = 0
-        self.pan_y = 0
+        self.pan_x, self.pan_y = 0, 0
 
-        # Presets store PDF coordinates; assignments link page numbers to those presets.
-        self.presets = {i: None for i in range(1,6)}
+
+        self.presets = dict.fromkeys(range(1, 6))
         self.page_assignments = {}
         self.active_preset = 1
         self.dragging = None
@@ -178,7 +174,7 @@ class PDFCropperGUI:
         scrollbar.pack(side="right", fill="y")
         self.pages_listbox.config(yscrollcommand=scrollbar.set)
 
-        # The list supports selecting several pages for the same crop preset.
+
         self.pages_listbox.bind("<<ListboxSelect>>", self.on_page_select)
 
         assign_frame = ttk.Frame(right)
@@ -230,13 +226,12 @@ class PDFCropperGUI:
 
         slider = max(ZOOM_MIN_PCT, min(ZOOM_MAX_PCT, slider))
 
-        # Map slider values 100-500 to actual zoom levels 100%-700%.
+
         self.zoom_pct = 100 + (slider - ZOOM_MIN_PCT) * 600 / (ZOOM_MAX_PCT - ZOOM_MIN_PCT)
 
         self.zoom_pct_label.config(text=f"{self.zoom_pct:.0f}%")
         self.clamp_pan()
         self.render_page()
-
 
 
     def show_help(self):
@@ -285,9 +280,9 @@ class PDFCropperGUI:
         for i in range(len(self.doc)):
             self.pages_listbox.insert(tk.END, f"Page {i+1}")
         self.page_index = 0
-        # A new file should not inherit crop assignments or removed pages from the last one.
+
         self.page_assignments.clear()
-        self.presets = {i: None for i in range(1,6)}
+        self.presets = dict.fromkeys(range(1, 6))
         self.coords_label.config(text="Not set")
         self.removed_pages.clear()
         logging.info(f"Opened PDF: {path} ({len(self.doc)} pages)")
@@ -313,55 +308,36 @@ class PDFCropperGUI:
 
 
     def reset_pan(self):
-        self.pan_x = 0
-        self.pan_y = 0
+        self.pan_x, self.pan_y = 0, 0
 
     def reset_pan_and_render(self):
         self.reset_pan()
         self.render_page()
 
+    @staticmethod
+    def _axis_limits(canvas_size, image_size):
+        difference = canvas_size - image_size
+        center = difference // 2
+        return center, min(0, difference), max(0, difference)
+
     def clamp_pan(self):
-        """Keep the page from being dragged outside the visible area."""
         canvas_w = int(self.canvas.cget("width"))
         canvas_h = int(self.canvas.cget("height"))
-        center_x = (canvas_w - self.image_pix_width) // 2
-        center_y = (canvas_h - self.image_pix_height) // 2
-
-
-        min_off_x = min(0, canvas_w - self.image_pix_width)
-        max_off_x = max(0, canvas_w - self.image_pix_width)
-        min_off_y = min(0, canvas_h - self.image_pix_height)
-        max_off_y = max(0, canvas_h - self.image_pix_height)
-
-        # Convert canvas boundaries into limits for the pan offsets.
-        pan_min_x = min_off_x - center_x
-        pan_max_x = max_off_x - center_x
-        pan_min_y = min_off_y - center_y
-        pan_max_y = max_off_y - center_y
-
-        self.pan_x = max(pan_min_x, min(pan_max_x, self.pan_x))
-        self.pan_y = max(pan_min_y, min(pan_max_y, self.pan_y))
+        center_x, min_x, max_x = self._axis_limits(canvas_w, self.image_pix_width)
+        center_y, min_y, max_y = self._axis_limits(canvas_h, self.image_pix_height)
+        self.pan_x = max(min_x - center_x, min(max_x - center_x, self.pan_x))
+        self.pan_y = max(min_y - center_y, min(max_y - center_y, self.pan_y))
 
     def compute_offsets(self, canvas_w, canvas_h):
-        """Combine centering with the current pan and keep it inside the canvas."""
-        center_x = (canvas_w - self.image_pix_width) // 2
-        center_y = (canvas_h - self.image_pix_height) // 2
-        off_x = center_x + int(self.pan_x)
-        off_y = center_y + int(self.pan_y)
-
-        min_off_x = min(0, canvas_w - self.image_pix_width)
-        max_off_x = max(0, canvas_w - self.image_pix_width)
-        min_off_y = min(0, canvas_h - self.image_pix_height)
-        max_off_y = max(0, canvas_h - self.image_pix_height)
-        # Small pages stay centered; larger pages can be panned but not lost offscreen.
-        off_x = max(min_off_x, min(max_off_x, off_x))
-        off_y = max(min_off_y, min(max_off_y, off_y))
+        center_x, min_x, max_x = self._axis_limits(canvas_w, self.image_pix_width)
+        center_y, min_y, max_y = self._axis_limits(canvas_h, self.image_pix_height)
+        off_x = max(min_x, min(max_x, center_x + int(self.pan_x)))
+        off_y = max(min_y, min(max_y, center_y + int(self.pan_y)))
         self.center_offset_x = center_x
         self.center_offset_y = center_y
         self.pan_x = off_x - center_x
         self.pan_y = off_y - center_y
         return off_x, off_y
-
 
     def render_page(self):
         if not self.doc:
@@ -375,7 +351,7 @@ class PDFCropperGUI:
             fit_y = canvas_h / rect.height
             base = min(fit_x, fit_y)
 
-            # Fit the page first, then apply the extra zoom from the slider.
+
             scale = base * (self.zoom_pct / 100.0)
             scale = min(scale, 10.0)
             self.render_scale = scale
@@ -397,7 +373,7 @@ class PDFCropperGUI:
             self.page_label.config(text=f"{os.path.basename(self.input_path)} — Page {self.page_index+1}/{len(self.doc)}")
             self.update_mapping_text()
 
-            # Draw saved crop boxes on top of the preview so each one stays visible.
+
             for idx in range(1,6):
                 preset = self.presets.get(idx)
                 color = PRESET_COLORS[(idx-1) % len(PRESET_COLORS)]
@@ -432,7 +408,7 @@ class PDFCropperGUI:
             messagebox.showerror("Render error", "Failed rendering page. See log.")
 
     def canvas_to_image(self, cx, cy):
-        # Mouse positions are on the canvas; remove the image offset before converting.
+
         ix = cx - (self.center_offset_x + int(self.pan_x))
         iy = cy - (self.center_offset_y + int(self.pan_y))
         ix = max(0, min(self.image_pix_width - 1, ix))
@@ -458,7 +434,6 @@ class PDFCropperGUI:
         return None
 
 
-
     def on_canvas_down(self, event):
         try:
             self.canvas.focus_set()
@@ -478,7 +453,7 @@ class PDFCropperGUI:
         if preset:
             (x0p,y0p),(x1p,y1p) = preset
             preset_img = (self.pdf_to_image(x0p,y0p), self.pdf_to_image(x1p,y1p))
-        # Click near a corner to drag it, or use the closer corner if clicking elsewhere.
+
         nearest = self.find_nearest_corner(ix, iy, preset_img)
         if nearest is not None:
             self.dragging = (self.active_preset, nearest)
@@ -535,7 +510,7 @@ class PDFCropperGUI:
 
 
         step = PAN_STEP_PX
-        # These key directions move the view opposite to the usual WASD camera controls.
+
         if key == 'w':
             self.pan_y += step
         elif key == 's':
@@ -610,7 +585,7 @@ class PDFCropperGUI:
         for i in range(len(self.doc)) if self.doc else []:
             p = i+1
 
-            # Removal wins over any crop assignment when showing the page mapping.
+
             if i in self.removed_pages:
                 lines.append(f"Page {p}: Removed")
                 continue
@@ -670,7 +645,7 @@ class PDFCropperGUI:
         pages_written = 0
         logging.info(f"Starting export at: {out_path} ...")
         try:
-            # Export one page at a time so removed and unchanged pages keep their original order.
+
             for pno in range(total):
                 if pno in self.removed_pages:
                     logging.debug(f"Skipping page {pno+1} because it's marked removed")
@@ -695,7 +670,7 @@ class PDFCropperGUI:
                             continue
                         np = outdoc.new_page(width=w, height=h)
                         clip = fitz.Rect(min(x0,x1), min(y0,y1), max(x0,x1), max(y0,y1))
-                        # Copy the clipped PDF area into a new page without turning it into an image.
+
                         np.show_pdf_page(fitz.Rect(0,0,w,h), self.doc, pno, clip=clip)
                         pages_written += 1
                 else:
@@ -732,4 +707,3 @@ if __name__ == "__main__":
     logging.info("TOOL started.")
     run_app()
     logging.info("TOOL finished.")
-
