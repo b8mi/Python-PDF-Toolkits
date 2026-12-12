@@ -838,6 +838,7 @@ class PDFMergerApp:
                 )
             )
 
+        
         except Exception as exc:
 
             self.status.set("Merge failed.")
