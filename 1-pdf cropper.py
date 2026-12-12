@@ -203,37 +203,6 @@ class PDFCropperGUI:
 
         self.update_preset_button_styles()
 
-    def on_preview_scale_change(self, val):
-        try:
-            pct = int(float(val))
-        except Exception:
-            pct = PREVIEW_DEFAULT_PCT
-        self.preview_pct = pct
-        self.preview_pct_label.config(text=f"{pct}%")
-        new_w = int(PREVIEW_BASE_W * pct / 100)
-        new_h = int(PREVIEW_BASE_H * pct / 100)
-        self.canvas.config(width=new_w, height=new_h)
-        self.clamp_pan()
-        self.render_page()
-
-
-    def on_zoom_change(self, val):
-        try:
-            slider = float(val)
-        except Exception:
-            slider = ZOOM_DEFAULT_PCT
-
-
-        slider = max(ZOOM_MIN_PCT, min(ZOOM_MAX_PCT, slider))
-
-
-        self.zoom_pct = 100 + (slider - ZOOM_MIN_PCT) * 600 / (ZOOM_MAX_PCT - ZOOM_MIN_PCT)
-
-        self.zoom_pct_label.config(text=f"{self.zoom_pct:.0f}%")
-        self.clamp_pan()
-        self.render_page()
-
-
     def show_help(self):
         messagebox.showinfo("Help",
             "Controls:\n"
@@ -243,26 +212,6 @@ class PDFCropperGUI:
             "- Click a page in the Pages list to jump to it. Next/Prev still work.\n"
             "\nNote: WASD are inverted per your request: W\u2191\u2193 and A\u2190\u2192."
         )
-
-    def select_preset(self, idx):
-        self.active_preset = idx
-        self.active_label.config(text=f"Active: Preset {idx}")
-        self.update_preset_button_styles()
-        self.render_page()
-
-
-    def update_preset_button_styles(self):
-        for i, btn in enumerate(self.preset_buttons, start=1):
-            orig_bg, orig_fg = self.preset_btn_orig_colors[i-1]
-            if i == self.active_preset:
-                btn.config(bg=ACTIVE_BTN_BG, fg=ACTIVE_BTN_FG, relief='sunken')
-            else:
-                btn.config(bg=orig_bg, fg=orig_fg, relief='raised')
-
-    def clear_active_preset(self):
-        self.presets[self.active_preset] = None
-        self.coords_label.config(text="Not set")
-        self.render_page()
 
     def open_pdf(self):
         path = filedialog.askopenfilename(filetypes=[("PDF files", "*.pdf")])
@@ -294,6 +243,31 @@ class PDFCropperGUI:
             pass
         self.render_page()
 
+    def prev_page(self):
+        if not self.doc: return
+        if self.page_index > 0:
+            self.page_index -= 1
+            try:
+                self.pages_listbox.selection_clear(0, tk.END)
+                self.pages_listbox.selection_set(self.page_index)
+                self.pages_listbox.see(self.page_index)
+            except Exception:
+                pass
+            self.clamp_pan()
+            self.render_page()
+
+    def next_page(self):
+        if not self.doc: return
+        if self.page_index < len(self.doc)-1:
+            self.page_index += 1
+            try:
+                self.pages_listbox.selection_clear(0, tk.END)
+                self.pages_listbox.selection_set(self.page_index)
+                self.pages_listbox.see(self.page_index)
+            except Exception:
+                pass
+            self.clamp_pan()
+            self.render_page()
 
     def on_page_select(self, event):
         if not self.doc:
@@ -306,6 +280,34 @@ class PDFCropperGUI:
                 self.clamp_pan()
                 self.render_page()
 
+    def on_preview_scale_change(self, val):
+        try:
+            pct = int(float(val))
+        except Exception:
+            pct = PREVIEW_DEFAULT_PCT
+        self.preview_pct = pct
+        self.preview_pct_label.config(text=f"{pct}%")
+        new_w = int(PREVIEW_BASE_W * pct / 100)
+        new_h = int(PREVIEW_BASE_H * pct / 100)
+        self.canvas.config(width=new_w, height=new_h)
+        self.clamp_pan()
+        self.render_page()
+
+    def on_zoom_change(self, val):
+        try:
+            slider = float(val)
+        except Exception:
+            slider = ZOOM_DEFAULT_PCT
+
+
+        slider = max(ZOOM_MIN_PCT, min(ZOOM_MAX_PCT, slider))
+
+
+        self.zoom_pct = 100 + (slider - ZOOM_MIN_PCT) * 600 / (ZOOM_MAX_PCT - ZOOM_MIN_PCT)
+
+        self.zoom_pct_label.config(text=f"{self.zoom_pct:.0f}%")
+        self.clamp_pan()
+        self.render_page()
 
     def reset_pan(self):
         self.pan_x, self.pan_y = 0, 0
@@ -338,6 +340,28 @@ class PDFCropperGUI:
         self.pan_x = off_x - center_x
         self.pan_y = off_y - center_y
         return off_x, off_y
+
+    def on_key_press(self, event):
+        focused = self.root.focus_get()
+        if focused != self.canvas:
+            return
+        key = event.keysym.lower()
+        if key not in ('w','a','s','d'):
+            return
+
+
+        step = PAN_STEP_PX
+
+        if key == 'w':
+            self.pan_y += step
+        elif key == 's':
+            self.pan_y -= step
+        elif key == 'd':
+            self.pan_x -= step
+        elif key == 'a':
+            self.pan_x += step
+        self.clamp_pan()
+        self.render_page()
 
     def render_page(self):
         if not self.doc:
@@ -433,6 +457,24 @@ class PDFCropperGUI:
             return 1
         return None
 
+    def select_preset(self, idx):
+        self.active_preset = idx
+        self.active_label.config(text=f"Active: Preset {idx}")
+        self.update_preset_button_styles()
+        self.render_page()
+
+    def update_preset_button_styles(self):
+        for i, btn in enumerate(self.preset_buttons, start=1):
+            orig_bg, orig_fg = self.preset_btn_orig_colors[i-1]
+            if i == self.active_preset:
+                btn.config(bg=ACTIVE_BTN_BG, fg=ACTIVE_BTN_FG, relief='sunken')
+            else:
+                btn.config(bg=orig_bg, fg=orig_fg, relief='raised')
+
+    def clear_active_preset(self):
+        self.presets[self.active_preset] = None
+        self.coords_label.config(text="Not set")
+        self.render_page()
 
     def on_canvas_down(self, event):
         try:
@@ -475,7 +517,6 @@ class PDFCropperGUI:
                 self.dragging = (self.active_preset, target)
         self.render_page()
 
-
     def on_canvas_move(self, event):
         if not self.doc or not self.dragging:
             return
@@ -499,29 +540,6 @@ class PDFCropperGUI:
         self.dragging = None
         self.render_page()
 
-
-    def on_key_press(self, event):
-        focused = self.root.focus_get()
-        if focused != self.canvas:
-            return
-        key = event.keysym.lower()
-        if key not in ('w','a','s','d'):
-            return
-
-
-        step = PAN_STEP_PX
-
-        if key == 'w':
-            self.pan_y += step
-        elif key == 's':
-            self.pan_y -= step
-        elif key == 'd':
-            self.pan_x -= step
-        elif key == 'a':
-            self.pan_x += step
-        self.clamp_pan()
-        self.render_page()
-
     def assign_selection_active(self):
         if not self.doc:
             messagebox.showwarning("No PDF", "Open a PDF first.")
@@ -539,7 +557,6 @@ class PDFCropperGUI:
             self.page_assignments[idx] = self.active_preset
         logging.info(f"Assigned pages {sel} -> preset {self.active_preset}")
         self.update_mapping_text()
-
 
     def unassign_selection(self):
         if not self.doc:
@@ -567,7 +584,6 @@ class PDFCropperGUI:
         self.update_mapping_text()
         self.render_page()
 
-
     def unmark_selected_removed(self):
         if not self.doc:
             return
@@ -576,6 +592,12 @@ class PDFCropperGUI:
             if idx in self.removed_pages:
                 self.removed_pages.remove(idx)
         logging.info(f"Unmarked pages {sel} from removal")
+        self.update_mapping_text()
+        self.render_page()
+
+    def clear_all_assignments(self):
+        self.page_assignments.clear()
+        self.removed_pages.clear()
         self.update_mapping_text()
         self.render_page()
 
@@ -595,41 +617,6 @@ class PDFCropperGUI:
             else:
                 lines.append(f"Page {p}: (unassigned)")
         self.mapping_text.insert(tk.END, "\n".join(lines))
-
-
-    def prev_page(self):
-        if not self.doc: return
-        if self.page_index > 0:
-            self.page_index -= 1
-            try:
-                self.pages_listbox.selection_clear(0, tk.END)
-                self.pages_listbox.selection_set(self.page_index)
-                self.pages_listbox.see(self.page_index)
-            except Exception:
-                pass
-            self.clamp_pan()
-            self.render_page()
-
-    def next_page(self):
-        if not self.doc: return
-        if self.page_index < len(self.doc)-1:
-            self.page_index += 1
-            try:
-                self.pages_listbox.selection_clear(0, tk.END)
-                self.pages_listbox.selection_set(self.page_index)
-                self.pages_listbox.see(self.page_index)
-            except Exception:
-                pass
-            self.clamp_pan()
-            self.render_page()
-
-
-    def clear_all_assignments(self):
-        self.page_assignments.clear()
-        self.removed_pages.clear()
-        self.update_mapping_text()
-        self.render_page()
-
 
     def save_output(self):
         if not self.doc:
@@ -688,6 +675,7 @@ class PDFCropperGUI:
         except Exception:
             logging.exception("Failed during save_output")
             messagebox.showerror("Error saving PDF", f"Failed to save. See log: {LOGFILE}")
+
 
 def run_app():
     try:
