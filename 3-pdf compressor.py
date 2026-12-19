@@ -9,17 +9,14 @@ try:
 except ImportError:
     fitz = None
 
-
 PROFILES = {
     "fast": dict(garbage=2, deflate=True),
     "standard": dict(garbage=4, deflate=True, clean=True),
     "thorough": dict(garbage=4, deflate=True, clean=True, deflate_images=True, deflate_fonts=True)
 }
 
-
 def savings_percent(before, after):
     return (1 - after / before) * 100 if before else 0
-
 
 @dataclass
 class CompressionResult:
